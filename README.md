@@ -38,6 +38,10 @@ A complete Django web application using **Google OR-Tools CP-SAT** to generate c
    ```
    Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/) in your browser.
 
+## Class Allocation
+
+Theory and tutorial allocations are for the whole section. Batch selection is only for labs: leave the batch blank to schedule a lab for the whole section (all batches at once), or select a batch to schedule that lab for the selected batch. Courses with both theory/tutorial and lab hours need a whole-section allocation for theory/tutorials; add batch allocations as needed for labs.
+
 ## Running Tests
 
 ```bash

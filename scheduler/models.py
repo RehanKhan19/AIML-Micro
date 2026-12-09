@@ -249,7 +249,10 @@ class Allocation(models.Model):
         null=True,
         blank=True,
         related_name="allocations",
-        help_text="Leave blank for whole-section classes; select a batch for batch-level labs/tutorials.",
+        help_text=(
+            "Batches apply to labs only. Leave blank for whole-section theory/tutorials "
+            "or a lab attended by all batches together."
+        ),
     )
     combined_group = models.CharField(
         max_length=50,
@@ -264,6 +267,8 @@ class Allocation(models.Model):
     def clean(self):
         if self.batch_id and self.section_id and self.batch.section_id != self.section_id:
             raise ValidationError({"batch": "Selected batch does not belong to the selected section."})
+        if self.batch_id and self.course_id and not self.course.lab_hours:
+            raise ValidationError({"batch": "Batches can only be selected for courses with lab hours."})
 
     @property
     def student_strength(self):

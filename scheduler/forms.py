@@ -143,6 +143,8 @@ class AllocationForm(BootstrapFormMixin, forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["batch"].label = "Batch (labs only)"
+        self.fields["batch"].empty_label = "Whole section (all batches together)"
         self._apply_bootstrap()
 
 

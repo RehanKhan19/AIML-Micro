@@ -109,7 +109,12 @@ def build_session_units(sections: List[Section]) -> List[SessionUnit]:
 
     units: List[SessionUnit] = []
 
-    def _add_units_for_alloc_group(group_allocs: List[Allocation], combined_code: str = ""):
+    def _add_units_for_alloc_group(
+        group_allocs: List[Allocation],
+        combined_code: str = "",
+        include_theory_tutorial: bool = True,
+        include_lab: bool = True,
+    ):
         rep = group_allocs[0]
         course = rep.course
         total_cap = sum(a.student_strength for a in group_allocs)
@@ -117,43 +122,44 @@ def build_session_units(sections: List[Section]) -> List[SessionUnit]:
         batch_id = rep.batch_id if len(group_allocs) == 1 else None
         req_eq = course.required_equipment_set()
 
-        for i in range(course.theory_hours):
-            units.append(
-                SessionUnit(
-                    uid=f"{'C_' + combined_code if combined_code else 'A_' + str(rep.id)}_T_{i}",
-                    allocations=group_allocs,
-                    course=course,
-                    faculty_id=rep.faculty_id,
-                    section_ids=sec_ids,
-                    batch_id=batch_id,
-                    session_type="THEORY",
-                    duration=1,
-                    required_capacity=total_cap,
-                    required_room_type=course.required_room_type,
-                    required_equipment=req_eq,
-                    elective_group=course.elective_group.strip(),
-                    combined_group=combined_code,
+        if include_theory_tutorial:
+            for i in range(course.theory_hours):
+                units.append(
+                    SessionUnit(
+                        uid=f"{'C_' + combined_code if combined_code else 'A_' + str(rep.id)}_T_{i}",
+                        allocations=group_allocs,
+                        course=course,
+                        faculty_id=rep.faculty_id,
+                        section_ids=sec_ids,
+                        batch_id=batch_id,
+                        session_type="THEORY",
+                        duration=1,
+                        required_capacity=total_cap,
+                        required_room_type=course.required_room_type,
+                        required_equipment=req_eq,
+                        elective_group=course.elective_group.strip(),
+                        combined_group=combined_code,
+                    )
                 )
-            )
-        for i in range(course.tutorial_hours):
-            units.append(
-                SessionUnit(
-                    uid=f"{'C_' + combined_code if combined_code else 'A_' + str(rep.id)}_TU_{i}",
-                    allocations=group_allocs,
-                    course=course,
-                    faculty_id=rep.faculty_id,
-                    section_ids=sec_ids,
-                    batch_id=batch_id,
-                    session_type="TUTORIAL",
-                    duration=1,
-                    required_capacity=total_cap,
-                    required_room_type=course.required_room_type,
-                    required_equipment=req_eq,
-                    elective_group=course.elective_group.strip(),
-                    combined_group=combined_code,
+            for i in range(course.tutorial_hours):
+                units.append(
+                    SessionUnit(
+                        uid=f"{'C_' + combined_code if combined_code else 'A_' + str(rep.id)}_TU_{i}",
+                        allocations=group_allocs,
+                        course=course,
+                        faculty_id=rep.faculty_id,
+                        section_ids=sec_ids,
+                        batch_id=batch_id,
+                        session_type="TUTORIAL",
+                        duration=1,
+                        required_capacity=total_cap,
+                        required_room_type=course.required_room_type,
+                        required_equipment=req_eq,
+                        elective_group=course.elective_group.strip(),
+                        combined_group=combined_code,
+                    )
                 )
-            )
-        if course.lab_hours > 0:
+        if include_lab and course.lab_hours > 0:
             num_blocks = course.lab_hours // course.lab_block_length
             for i in range(num_blocks):
                 units.append(
@@ -174,11 +180,29 @@ def build_session_units(sections: List[Section]) -> List[SessionUnit]:
                     )
                 )
 
+    batched_course_sections = {
+        (alloc.course_id, alloc.section_id) for alloc in allocations if alloc.batch_id is not None
+    }
+
     for alloc in regular_allocs:
-        _add_units_for_alloc_group([alloc])
+        is_batch_lab = alloc.batch_id is not None
+        _add_units_for_alloc_group(
+            [alloc],
+            include_theory_tutorial=not is_batch_lab,
+            include_lab=is_batch_lab
+            or (alloc.course_id, alloc.section_id) not in batched_course_sections,
+        )
 
     for code, group_allocs in combined_groups.items():
-        _add_units_for_alloc_group(group_allocs, combined_code=code)
+        has_batch_lab_allocations = any(
+            (alloc.course_id, alloc.section_id) in batched_course_sections for alloc in group_allocs
+        )
+        _add_units_for_alloc_group(
+            group_allocs,
+            combined_code=code,
+            include_theory_tutorial=all(alloc.batch_id is None for alloc in group_allocs),
+            include_lab=not has_batch_lab_allocations,
+        )
 
     return units
 
@@ -208,6 +232,29 @@ def run_prechecks(sections: List[Section]) -> List[str]:
     if not units:
         errors.append("No course allocations found for the selected sections.")
         return errors
+
+    batch_allocations = Allocation.objects.filter(
+        section__in=sections, batch__isnull=False
+    ).select_related("course", "section")
+    checked_course_sections = set()
+    for alloc in batch_allocations:
+        course_section = (alloc.course_id, alloc.section_id)
+        if course_section in checked_course_sections:
+            continue
+        checked_course_sections.add(course_section)
+        if not alloc.course.lab_hours:
+            errors.append(
+                f"Course {alloc.course.code} has a batch allocation for {alloc.section}, but batches "
+                "can only be allocated for labs."
+            )
+            continue
+        if (alloc.course.theory_hours or alloc.course.tutorial_hours) and not Allocation.objects.filter(
+            section=alloc.section, course=alloc.course, batch__isnull=True
+        ).exists():
+            errors.append(
+                f"Course {alloc.course.code} has batch lab allocations for {alloc.section} but no "
+                "whole-section allocation for its theory/tutorial classes."
+            )
 
     rooms = list(Room.objects.all())
     if not rooms:

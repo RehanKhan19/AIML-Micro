@@ -2,11 +2,15 @@ from collections import defaultdict
 import io
 import openpyxl
 from django.core.management import call_command
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 
 from .models import (
     Allocation,
+    Batch,
     Constraint,
+    Course,
+    Faculty,
     FixedActivity,
     Period,
     Room,
@@ -17,7 +21,7 @@ from .models import (
     Unavailability,
     WorkingDay,
 )
-from .solver import generate_timetable, run_prechecks
+from .solver import build_session_units, generate_timetable, run_prechecks
 from .validators import validate_entry_change
 
 
@@ -37,6 +41,89 @@ class SolverAndRulesTests(TestCase):
         c.save()
         errors = run_prechecks(self.sections)
         self.assertTrue(any("limit is 1" in e for e in errors))
+
+    def test_batch_allocations_only_create_lab_units_for_mixed_course(self):
+        section = Section.objects.get(name="A")
+        course = Course.objects.create(
+            code="MIXED1",
+            name="Mixed Theory and Lab",
+            semester=self.semester,
+            theory_hours=2,
+            tutorial_hours=1,
+            lab_hours=2,
+            lab_block_length=2,
+        )
+        faculty = Faculty.objects.get(code="AT")
+        Allocation.objects.create(faculty=faculty, course=course, section=section)
+        for batch in Batch.objects.filter(section=section):
+            Allocation.objects.create(faculty=faculty, course=course, section=section, batch=batch)
+
+        units = [unit for unit in build_session_units([section]) if unit.course.id == course.id]
+        self.assertEqual(
+            [(unit.session_type, unit.batch_id) for unit in units if unit.session_type != "LAB"],
+            [("THEORY", None), ("THEORY", None), ("TUTORIAL", None)],
+        )
+        lab_batch_ids = {unit.batch_id for unit in units if unit.session_type == "LAB"}
+        self.assertEqual(lab_batch_ids, set(Batch.objects.filter(section=section).values_list("id", flat=True)))
+        self.assertEqual(sum(unit.duration for unit in units if unit.session_type == "LAB"), 4)
+
+    def test_unbatched_lab_is_allocated_to_the_whole_section(self):
+        section = Section.objects.get(name="A")
+        course = Course.objects.create(
+            code="FULLLAB",
+            name="Whole Section Lab",
+            semester=self.semester,
+            theory_hours=0,
+            tutorial_hours=0,
+            lab_hours=2,
+            lab_block_length=2,
+        )
+        allocation = Allocation.objects.create(
+            faculty=Faculty.objects.get(code="AT"),
+            course=course,
+            section=section,
+        )
+
+        lab_units = [
+            unit for unit in build_session_units([section])
+            if unit.course.id == course.id and unit.session_type == "LAB"
+        ]
+        self.assertEqual(len(lab_units), 1)
+        self.assertIsNone(lab_units[0].batch_id)
+        self.assertEqual(lab_units[0].required_capacity, section.strength)
+        self.assertEqual(lab_units[0].allocations, [allocation])
+
+    def test_prechecks_require_whole_section_allocation_for_mixed_course(self):
+        section = Section.objects.get(name="A")
+        course = Course.objects.create(
+            code="MIXED2",
+            name="Mixed Course Without Whole Section Allocation",
+            semester=self.semester,
+            theory_hours=1,
+            tutorial_hours=1,
+            lab_hours=2,
+            lab_block_length=2,
+        )
+        faculty = Faculty.objects.get(code="AT")
+        for batch in Batch.objects.filter(section=section):
+            Allocation.objects.create(faculty=faculty, course=course, section=section, batch=batch)
+
+        errors = run_prechecks([section])
+        self.assertTrue(any("no whole-section allocation" in error for error in errors))
+
+    def test_batch_cannot_be_assigned_to_theory_or_tutorial_only_course(self):
+        section = Section.objects.get(name="A")
+        allocation = Allocation(
+            faculty=Faculty.objects.get(code="AT"),
+            course=Course.objects.get(code="CS301"),
+            section=section,
+            batch=Batch.objects.get(section=section, name="A1"),
+        )
+        with self.assertRaises(ValidationError):
+            allocation.full_clean()
+        allocation.save()
+        errors = run_prechecks([section])
+        self.assertTrue(any("batches can only be allocated for labs" in error for error in errors))
 
     def test_generated_timetable_satisfies_all_rules_and_hard_constraints(self):
         tt = Timetable.objects.create(
