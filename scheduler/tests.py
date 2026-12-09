@@ -10,6 +10,7 @@ from .models import (
     Batch,
     Constraint,
     Course,
+    Designation,
     Faculty,
     FixedActivity,
     Period,
@@ -23,6 +24,7 @@ from .models import (
 )
 from .solver import build_session_units, generate_timetable, run_prechecks
 from .validators import validate_entry_change
+from .forms import FacultyForm
 
 
 class SolverAndRulesTests(TestCase):
@@ -41,6 +43,43 @@ class SolverAndRulesTests(TestCase):
         c.save()
         errors = run_prechecks(self.sections)
         self.assertTrue(any("limit is 1" in e for e in errors))
+
+    def test_prechecks_enforce_designation_weekly_maximum(self):
+        faculty = Faculty.objects.get(code="AT")
+        designation = Designation.objects.create(name="Limited Professor", max_weekly_hours=1)
+        faculty.designation = designation
+        faculty.save()
+
+        errors = run_prechecks(self.sections)
+        self.assertTrue(any("designation Limited Professor weekly maximum of 1" in e for e in errors))
+
+    def test_special_designation_weekly_maximum_overrides_regular_maximum(self):
+        faculty = Faculty.objects.get(code="AT")
+        designation = Designation.objects.create(name="Special Override Test", max_weekly_hours=1)
+        faculty.designation = designation
+        faculty.has_special_designation = True
+        faculty.special_designation_max_weekly_hours = 18
+        faculty.save()
+
+        errors = run_prechecks(self.sections)
+        self.assertFalse(any("designation Special Override Test weekly maximum" in e for e in errors))
+
+    def test_faculty_form_requires_special_weekly_maximum(self):
+        faculty = Faculty.objects.get(code="AT")
+        form = FacultyForm(
+            data={
+                "code": "NEW",
+                "name": "New Faculty",
+                "email": "",
+                "designation": faculty.designation_id,
+                "has_special_designation": "on",
+                "special_designation_max_weekly_hours": "",
+                "courses": [],
+            }
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("special_designation_max_weekly_hours", form.errors)
 
     def test_batch_allocations_only_create_lab_units_for_mixed_course(self):
         section = Section.objects.get(name="A")
@@ -252,6 +291,10 @@ class SolverAndRulesTests(TestCase):
             self.assertLessEqual(len(periods_set), 4)
         for fid, slots_set in fac_weekly.items():
             self.assertLessEqual(len(slots_set), 18)
+            self.assertLessEqual(
+                len(slots_set),
+                Faculty.objects.get(id=fid).weekly_max_hours,
+            )
 
     def test_manual_edit_rejects_clash(self):
         tt = Timetable.objects.create(name="Edit Test", semester=self.semester, time_limit_seconds=30)
@@ -328,7 +371,18 @@ class WebViewsAndImportExportTests(TestCase):
         logged_in = self.client.login(username="admin", password="admin123")
         self.assertTrue(logged_in)
 
-        for url in ["/", "/data/workingday/", "/data/faculty/", "/data/course/", "/constraints/", "/import/", "/generate/", "/timetables/"]:
+        for url in [
+            "/",
+            "/data/workingday/",
+            "/data/designation/",
+            "/data/designation/add/",
+            "/data/faculty/",
+            "/data/course/",
+            "/constraints/",
+            "/import/",
+            "/generate/",
+            "/timetables/",
+        ]:
             resp = self.client.get(url)
             self.assertEqual(resp.status_code, 200, msg=f"Failed GET {url}")
 

@@ -94,7 +94,7 @@ def build_session_units(sections: List[Section]) -> List[SessionUnit]:
     section_ids = [s.id for s in sections]
     allocations = list(
         Allocation.objects.filter(section_id__in=section_ids)
-        .select_related("faculty", "course", "section", "section__theory_room", "batch")
+        .select_related("faculty", "faculty__designation", "course", "section", "section__theory_room", "batch")
         .order_by("section_id", "course__code", "batch_id")
     )
 
@@ -334,9 +334,22 @@ def run_prechecks(sections: List[Section]) -> List[str]:
         faculty_objs[u.faculty_id] = u.allocations[0].faculty
 
     for fid, hrs in faculty_hours.items():
+        faculty = faculty_objs[fid]
         if hrs > total_weekly_slots:
             errors.append(
-                f"Faculty {faculty_objs[fid]} has {hrs} allocated hours, exceeding total weekly teaching slots ({total_weekly_slots})."
+                f"Faculty {faculty} has {hrs} allocated hours, exceeding total weekly teaching slots ({total_weekly_slots})."
+            )
+        if not faculty.designation_id:
+            errors.append(f"Faculty {faculty} has no designation with a configured weekly maximum.")
+            continue
+        weekly_max = faculty.weekly_max_hours
+        if weekly_max is None:
+            errors.append(f"Faculty {faculty} has a special designation but no weekly maximum configured.")
+            continue
+        if hrs > weekly_max:
+            max_source = "special designation" if faculty.has_special_designation else f"designation {faculty.designation.name}"
+            errors.append(
+                f"Faculty {faculty} has {hrs} allocated hours, exceeding the {max_source} weekly maximum of {weekly_max}."
             )
 
     hard_weekly_limits = Constraint.objects.filter(
@@ -473,6 +486,20 @@ def generate_timetable(timetable_id: int) -> None:
     units_by_faculty: Dict[int, List[int]] = defaultdict(list)
     for u_idx, unit in enumerate(units):
         units_by_faculty[unit.faculty_id].append(u_idx)
+
+    for fid, u_indices in units_by_faculty.items():
+        faculty = units[u_indices[0]].allocations[0].faculty
+        weekly_max = faculty.weekly_max_hours
+        if weekly_max is None:
+            raise ValueError(f"Faculty {faculty} has no configured weekly maximum.")
+        total_weekly = sum(
+            occ[(u_idx, d_idx, p_idx)]
+            for u_idx in u_indices
+            for d_idx in range(len(working_days))
+            for p_idx in teaching_p_indices
+            if (u_idx, d_idx, p_idx) in occ
+        )
+        model.Add(total_weekly <= weekly_max)
 
     for fid, u_indices in units_by_faculty.items():
         for d_idx in range(len(working_days)):

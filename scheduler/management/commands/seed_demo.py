@@ -8,6 +8,7 @@ from scheduler.models import (
     Batch,
     Constraint,
     Course,
+    Designation,
     Faculty,
     FixedActivity,
     Period,
@@ -120,12 +121,23 @@ class Command(BaseCommand):
             ("CS", "Dr. Claude Shannon", "shannon@college.edu"),
             ("NT", "Prof. Nikola Tesla", "tesla@college.edu"),
         ]
+        assistant_professor, _ = Designation.objects.get_or_create(
+            name="Assistant Professor",
+            defaults={"max_weekly_hours": 18},
+        )
         fac = {}
         for code, name, email in faculty_data:
             f_obj, _ = Faculty.objects.get_or_create(
                 code=code,
-                defaults={"name": name, "email": email},
+                defaults={
+                    "name": name,
+                    "email": email,
+                    "designation": assistant_professor,
+                },
             )
+            if not f_obj.designation_id:
+                f_obj.designation = assistant_professor
+                f_obj.save(update_fields=["designation"])
             fac[code] = f_obj
 
         # Courses

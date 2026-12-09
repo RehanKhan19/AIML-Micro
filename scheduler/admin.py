@@ -5,6 +5,7 @@ from .models import (
     Batch,
     Constraint,
     Course,
+    Designation,
     Faculty,
     FixedActivity,
     Period,
@@ -40,8 +41,14 @@ class BatchAdmin(admin.ModelAdmin):
 
 @admin.register(Faculty)
 class FacultyAdmin(admin.ModelAdmin):
-    list_display = ("code", "name", "email")
+    list_display = ("code", "name", "email", "designation", "has_special_designation", "weekly_max_hours")
     search_fields = ("code", "name", "email")
+
+
+@admin.register(Designation)
+class DesignationAdmin(admin.ModelAdmin):
+    list_display = ("name", "max_weekly_hours")
+    search_fields = ("name",)
 
 
 @admin.register(Course)
