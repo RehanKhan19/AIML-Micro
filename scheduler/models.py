@@ -101,6 +101,11 @@ class Faculty(models.Model):
         default=False,
         help_text="Enable for roles such as HOD, Coordinator, or Dean.",
     )
+    special_designation_name = models.CharField(
+        max_length=100,
+        blank=True,
+        help_text="Enter the special role title when special designation is enabled.",
+    )
     special_designation_max_weekly_hours = models.PositiveIntegerField(
         null=True,
         blank=True,
@@ -119,10 +124,16 @@ class Faculty(models.Model):
         verbose_name_plural = "Faculty"
 
     def clean(self):
-        if self.has_special_designation and not self.special_designation_max_weekly_hours:
-            raise ValidationError(
-                {"special_designation_max_weekly_hours": "Enter a weekly maximum for the special designation."}
-            )
+        if self.has_special_designation:
+            errors = {}
+            if not self.special_designation_name.strip():
+                errors["special_designation_name"] = "Enter the special designation title."
+            if not self.special_designation_max_weekly_hours:
+                errors["special_designation_max_weekly_hours"] = (
+                    "Enter a weekly maximum for the special designation."
+                )
+            if errors:
+                raise ValidationError(errors)
 
     @property
     def weekly_max_hours(self):

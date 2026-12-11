@@ -73,13 +73,35 @@ class SolverAndRulesTests(TestCase):
                 "email": "",
                 "designation": faculty.designation_id,
                 "has_special_designation": "on",
+                "special_designation_name": "",
                 "special_designation_max_weekly_hours": "",
                 "courses": [],
             }
         )
 
         self.assertFalse(form.is_valid())
+        self.assertIn("special_designation_name", form.errors)
         self.assertIn("special_designation_max_weekly_hours", form.errors)
+
+    def test_faculty_form_saves_manual_special_designation(self):
+        faculty = Faculty.objects.get(code="AT")
+        form = FacultyForm(
+            data={
+                "code": "NEW",
+                "name": "New Faculty",
+                "email": "",
+                "designation": faculty.designation_id,
+                "has_special_designation": "on",
+                "special_designation_name": "Dean",
+                "special_designation_max_weekly_hours": "8",
+                "courses": [],
+            }
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        saved = form.save()
+        self.assertEqual(saved.special_designation_name, "Dean")
+        self.assertEqual(saved.weekly_max_hours, 8)
 
     def test_batch_allocations_only_create_lab_units_for_mixed_course(self):
         section = Section.objects.get(name="A")
@@ -377,6 +399,7 @@ class WebViewsAndImportExportTests(TestCase):
             "/data/designation/",
             "/data/designation/add/",
             "/data/faculty/",
+            "/data/faculty/add/",
             "/data/course/",
             "/constraints/",
             "/import/",

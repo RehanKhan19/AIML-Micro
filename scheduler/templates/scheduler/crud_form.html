@@ -19,7 +19,11 @@
                 <form method="post" novalidate>
                     {% csrf_token %}
                     {% for field in form %}
-                        <div class="mb-3" {% if entity == "faculty" and field.name == "special_designation_max_weekly_hours" %}id="special-designation-hours-field"{% if not form.has_special_designation.value %}hidden{% endif %}{% endif %}>
+                        {% if entity == "faculty" and field.name == "special_designation_name" or entity == "faculty" and field.name == "special_designation_max_weekly_hours" %}
+                        <div class="mb-3 special-designation-field" {% if not form.has_special_designation.value %}hidden{% endif %}>
+                        {% else %}
+                        <div class="mb-3">
+                        {% endif %}
                             {% if field.field.widget.input_type == 'checkbox' and not field.field.widget.allow_multiple_selected %}
                                 <div class="form-check">
                                     {{ field }}
@@ -63,13 +67,14 @@
 {% if entity == "faculty" %}
 <script>
     const specialDesignationToggle = document.getElementById("id_has_special_designation");
-    const specialDesignationHours = document.getElementById("special-designation-hours-field");
-    const specialDesignationHoursInput = document.getElementById("id_special_designation_max_weekly_hours");
+    const specialDesignationFields = document.querySelectorAll(".special-designation-field");
 
     function updateSpecialDesignationFields() {
         const enabled = specialDesignationToggle.checked;
-        specialDesignationHours.hidden = !enabled;
-        specialDesignationHoursInput.required = enabled;
+        specialDesignationFields.forEach((field) => {
+            field.hidden = !enabled;
+            field.querySelector("input").required = enabled;
+        });
     }
 
     specialDesignationToggle.addEventListener("change", updateSpecialDesignationFields);

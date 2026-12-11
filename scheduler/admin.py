@@ -41,7 +41,14 @@ class BatchAdmin(admin.ModelAdmin):
 
 @admin.register(Faculty)
 class FacultyAdmin(admin.ModelAdmin):
-    list_display = ("code", "name", "email", "designation", "has_special_designation", "weekly_max_hours")
+    list_display = (
+        "code",
+        "name",
+        "email",
+        "designation",
+        "special_designation_name",
+        "weekly_max_hours",
+    )
     search_fields = ("code", "name", "email")
 
 

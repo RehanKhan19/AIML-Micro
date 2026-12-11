@@ -98,7 +98,7 @@ CRUD_REGISTRY = {
             o.name,
             o.email or "-",
             o.designation.name if o.designation_id else "Not set",
-            "Yes" if o.has_special_designation else "No",
+            o.special_designation_name if o.has_special_designation else "-",
             o.weekly_max_hours or "-",
             ", ".join(c.code for c in o.courses.all()) or "-",
         ],

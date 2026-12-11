@@ -44,7 +44,7 @@ Theory and tutorial allocations are for the whole section. Batch selection is on
 
 ## Faculty Weekly Hours
 
-Create designations in **Setup Data → Designations** by typing a designation name and its maximum weekly hours. Assign each faculty member a designation. For a faculty member with a special role such as HOD, Coordinator, or Dean, enable the special-designation option and enter their special weekly maximum; that maximum replaces the regular designation maximum. Timetable generation strictly enforces the applicable maximum.
+Create designations in **Setup Data → Designations** by typing a designation name and its maximum weekly hours. Assign each faculty member a designation. For a faculty member with a special role such as HOD, Coordinator, or Dean, enable the special-designation option and enter the role name and its weekly maximum; that maximum replaces the regular designation maximum. Timetable generation strictly enforces the applicable maximum.
 
 ## Running Tests
 
