@@ -1,4 +1,5 @@
 {% extends "scheduler/base.html" %}
+{% load static %}
 {% block title %}{{ action }} Constraint | College Timetable Generator{% endblock %}
 {% block content %}
 <div class="row justify-content-center">
@@ -100,24 +101,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
-document.addEventListener("DOMContentLoaded", function() {
-    const targetSelect = document.getElementById("id_target_type");
-    const wraps = {
-        "FACULTY": document.getElementById("wrap-faculty"),
-        "SECTION": document.getElementById("wrap-section"),
-        "COURSE": document.getElementById("wrap-course"),
-        "ALLOCATION": document.getElementById("wrap-allocation"),
-        "ROOM": document.getElementById("wrap-room"),
-    };
-    function updateTargets() {
-        const val = targetSelect.value;
-        Object.entries(wraps).forEach(([key, el]) => {
-            if (el) el.style.display = (key === val) ? "block" : "none";
-        });
-    }
-    targetSelect.addEventListener("change", updateTargets);
-    updateTargets();
-});
-</script>
+<script src="{% static 'js/scheduler/constraint-form.js' %}"></script>
 {% endblock %}

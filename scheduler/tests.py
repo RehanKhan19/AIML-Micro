@@ -412,6 +412,31 @@ class WebViewsAndImportExportTests(TestCase):
         # Verify department CRUD is removed
         self.assertEqual(self.client.get("/data/department/").status_code, 404)
 
+    def test_form_scripts_are_scoped_to_their_pages(self):
+        self.client.login(username="admin", password="admin123")
+        self.assertContains(self.client.get("/constraints/add/"), "js/scheduler/constraint-form.js")
+        self.assertContains(self.client.get("/data/faculty/add/"), "js/scheduler/faculty-form.js")
+        self.assertNotContains(self.client.get("/data/course/add/"), "js/scheduler/faculty-form.js")
+
+    def test_timetable_controls_follow_generation_status(self):
+        self.client.login(username="admin", password="admin123")
+        tt = Timetable.objects.create(name="Status Test", semester=Semester.objects.first())
+        url = f"/timetables/{tt.pk}/"
+        for status in ("PENDING", "RUNNING", "COMPLETED", "FAILED", "INFEASIBLE"):
+            with self.subTest(status=status):
+                tt.generation_status = status
+                tt.save(update_fields=["generation_status"])
+                response = self.client.get(url)
+                self.assertContains(response, "js/scheduler/timetable-detail.js", count=1)
+                if status in ("PENDING", "RUNNING"):
+                    self.assertContains(response, f'data-status-url="{url}status-api/"')
+                else:
+                    self.assertNotContains(response, "data-status-url")
+                if status == "COMPLETED":
+                    self.assertContains(response, 'id="timetable-target"')
+                else:
+                    self.assertNotContains(response, 'id="timetable-target"')
+
     def test_csv_sample_and_import_and_exports(self):
         self.client.login(username="admin", password="admin123")
         resp = self.client.get("/import/sample/semester/")

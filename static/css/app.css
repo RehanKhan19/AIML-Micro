@@ -54,3 +54,21 @@ body {
     text-align: center;
     font-size: 0.82rem;
 }
+
+.login-layout {
+    min-height: 80vh;
+}
+
+.form-choices {
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.section-choices {
+    max-height: 220px;
+    overflow-y: auto;
+}
+
+.generation-error {
+    white-space: pre-wrap;
+}
