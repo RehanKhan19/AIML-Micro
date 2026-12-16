@@ -1,11 +1,11 @@
 from collections import defaultdict
-import io
-import openpyxl
-from django.core.management import call_command
+
 from django.core.exceptions import ValidationError
+from django.core.management import call_command
 from django.test import TestCase
 
-from .models import (
+from ..forms import FacultyForm
+from ..models import (
     Allocation,
     Batch,
     Constraint,
@@ -22,9 +22,8 @@ from .models import (
     Unavailability,
     WorkingDay,
 )
-from .solver import build_session_units, generate_timetable, run_prechecks
-from .validators import validate_entry_change
-from .forms import FacultyForm
+from ..solver import build_session_units, generate_timetable, run_prechecks
+from ..validators import validate_entry_change
 
 
 class SolverAndRulesTests(TestCase):
@@ -146,7 +145,8 @@ class SolverAndRulesTests(TestCase):
         )
 
         lab_units = [
-            unit for unit in build_session_units([section])
+            unit
+            for unit in build_session_units([section])
             if unit.course.id == course.id and unit.session_type == "LAB"
         ]
         self.assertEqual(len(lab_units), 1)
@@ -292,13 +292,17 @@ class SolverAndRulesTests(TestCase):
         # 8. Unavailability and FixedActivity respected
         for ua in Unavailability.objects.filter(target_type="FACULTY"):
             clash = [
-                e for e in entries
-                if e.allocation.faculty_id == ua.faculty_id and e.day_id == ua.day_id and e.period_id == ua.period_id
+                e
+                for e in entries
+                if e.allocation.faculty_id == ua.faculty_id
+                and e.day_id == ua.day_id
+                and e.period_id == ua.period_id
             ]
             self.assertEqual(clash, [])
         for fa in FixedActivity.objects.all():
             matched = [
-                e for e in entries
+                e
+                for e in entries
                 if e.allocation_id == fa.allocation_id and e.day_id == fa.day_id and e.period_id == fa.period_id
             ]
             self.assertEqual(len(matched), 1)
@@ -326,8 +330,11 @@ class SolverAndRulesTests(TestCase):
         e1 = entries[0]
         # Find another entry for the same section at a different slot
         e2 = next(
-            e for e in entries
-            if e.id != e1.id and e.allocation.section_id == e1.allocation.section_id and (e.day_id != e1.day_id or e.period_id != e1.period_id)
+            e
+            for e in entries
+            if e.id != e1.id
+            and e.allocation.section_id == e1.allocation.section_id
+            and (e.day_id != e1.day_id or e.period_id != e1.period_id)
         )
         errors = validate_entry_change(e1, e2.day, e2.period, e1.room)
         self.assertTrue(len(errors) > 0)
@@ -362,7 +369,11 @@ class SolverAndRulesTests(TestCase):
             if e.day_id == saturday.id:
                 self.assertIn(e.period.period_number, {1, 2, 4, 5})
             # Verify all non-elective THEORY classes for CSE A use LH-101
-            if e.session_type != "LAB" and e.allocation.course.required_room_type == "THEORY" and not e.allocation.course.elective_group.strip():
+            if (
+                e.session_type != "LAB"
+                and e.allocation.course.required_room_type == "THEORY"
+                and not e.allocation.course.elective_group.strip()
+            ):
                 self.assertEqual(e.room_id, lh101.id)
 
         # Verify validator rejects moving a non-elective THEORY entry to LH-102 or to Saturday period 7
@@ -378,89 +389,3 @@ class SolverAndRulesTests(TestCase):
         self.assertTrue(any("dedicated theory classroom" in err for err in room_errs))
         day_errs = validate_entry_change(theory_entry, saturday, p7, lh101)
         self.assertTrue(any("not a working period" in err for err in day_errs))
-
-
-class WebViewsAndImportExportTests(TestCase):
-    def setUp(self):
-        call_command("seed_demo")
-
-    def test_login_required_redirects_anonymous(self):
-        resp = self.client.get("/")
-        self.assertEqual(resp.status_code, 302)
-        self.assertIn("/login/", resp.url)
-
-    def test_authenticated_pages_and_crud(self):
-        logged_in = self.client.login(username="admin", password="admin123")
-        self.assertTrue(logged_in)
-
-        for url in [
-            "/",
-            "/data/workingday/",
-            "/data/designation/",
-            "/data/designation/add/",
-            "/data/faculty/",
-            "/data/faculty/add/",
-            "/data/course/",
-            "/constraints/",
-            "/import/",
-            "/generate/",
-            "/timetables/",
-        ]:
-            resp = self.client.get(url)
-            self.assertEqual(resp.status_code, 200, msg=f"Failed GET {url}")
-
-        # Verify department CRUD is removed
-        self.assertEqual(self.client.get("/data/department/").status_code, 404)
-
-    def test_form_scripts_are_scoped_to_their_pages(self):
-        self.client.login(username="admin", password="admin123")
-        self.assertContains(self.client.get("/constraints/add/"), "js/scheduler/constraint-form.js")
-        self.assertContains(self.client.get("/data/faculty/add/"), "js/scheduler/faculty-form.js")
-        self.assertNotContains(self.client.get("/data/course/add/"), "js/scheduler/faculty-form.js")
-
-    def test_timetable_controls_follow_generation_status(self):
-        self.client.login(username="admin", password="admin123")
-        tt = Timetable.objects.create(name="Status Test", semester=Semester.objects.first())
-        url = f"/timetables/{tt.pk}/"
-        for status in ("PENDING", "RUNNING", "COMPLETED", "FAILED", "INFEASIBLE"):
-            with self.subTest(status=status):
-                tt.generation_status = status
-                tt.save(update_fields=["generation_status"])
-                response = self.client.get(url)
-                self.assertContains(response, "js/scheduler/timetable-detail.js", count=1)
-                if status in ("PENDING", "RUNNING"):
-                    self.assertContains(response, f'data-status-url="{url}status-api/"')
-                else:
-                    self.assertNotContains(response, "data-status-url")
-                if status == "COMPLETED":
-                    self.assertContains(response, 'id="timetable-target"')
-                else:
-                    self.assertNotContains(response, 'id="timetable-target"')
-
-    def test_csv_sample_and_import_and_exports(self):
-        self.client.login(username="admin", password="admin123")
-        resp = self.client.get("/import/sample/semester/")
-        self.assertEqual(resp.status_code, 200)
-        self.assertIn("name,number,academic_year,is_active", resp.content.decode("utf-8"))
-
-        # Generate a timetable and test Excel & PDF export (both sections and faculty)
-        sem = Semester.objects.first()
-        secs = list(Section.objects.all())
-        tt = Timetable.objects.create(name="Export Test", semester=sem, time_limit_seconds=15)
-        tt.sections.set(secs)
-        generate_timetable(tt.id)
-        tt.refresh_from_db()
-        self.assertEqual(tt.generation_status, "COMPLETED")
-
-        xlsx_resp = self.client.get(f"/timetables/{tt.id}/export/excel/")
-        self.assertEqual(xlsx_resp.status_code, 200)
-        self.assertIn("spreadsheetml", xlsx_resp["Content-Type"])
-        wb = openpyxl.load_workbook(io.BytesIO(xlsx_resp.content))
-        self.assertIn("Sem3-A", wb.sheetnames)
-        self.assertTrue(any(s.startswith("FAC-") for s in wb.sheetnames))
-
-        pdf_resp = self.client.get(f"/timetables/{tt.id}/export/pdf/")
-        self.assertEqual(pdf_resp.status_code, 200)
-        self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
-        self.assertTrue(pdf_resp.content.startswith(b"%PDF"))
-

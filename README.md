@@ -46,6 +46,27 @@ Theory and tutorial allocations are for the whole section. Batch selection is on
 
 Create designations in **Setup Data → Designations** by typing a designation name and its maximum weekly hours. Assign each faculty member a designation. For a faculty member with a special role such as HOD, Coordinator, or Dean, enable the special-designation option and enter the role name and its weekly maximum; that maximum replaces the regular designation maximum. Timetable generation strictly enforces the applicable maximum.
 
+## Project structure
+
+The Django app lives in `scheduler/`. Each package exposes its public names through `__init__.py`, so callers can continue to use imports such as `from scheduler.solver import generate_timetable`.
+
+| Path inside `scheduler/` | Responsibility |
+| --- | --- |
+| `models/` | Academic data, faculty, rooms, courses, calendar, allocations, constraints and timetable records |
+| `forms/` | Form fields, Bootstrap widgets and input validation |
+| `views/` | Dashboard, setup, constraints, generation, timetable editing and file transfers |
+| `views/registry.py` | Model and form configuration for the shared setup pages |
+| `solver/` | Session construction, feasibility checks, CP-SAT model building and result storage |
+| `validators.py` | Checks for manual timetable edits |
+| `importer/` | CSV samples, file parsing and per-entity row handlers |
+| `exporter/` | Shared timetable grids and separate Excel and PDF writers |
+| `management/demo/` | Demo records created by the `seed_demo` command |
+| `tests/` | Solver, web workflow and CSV import tests |
+
+To trace a generation request, start with `views/generation.py`. It checks the submitted sections, creates a timetable version and starts the background worker. The worker calls `solver/generation.py`, which runs the checks, builds the model, applies constraints, solves and passes the result to `solver/results.py`.
+
+Django templates live in `scheduler/templates/scheduler/`. Their scripts and styles live in `static/js/scheduler/` and `static/css/app.css`. The root `index.html` is a standalone animation with its own files in `static/js/lily/` and `static/css/lily.css`.
+
 ## Running Tests
 
 ```bash
